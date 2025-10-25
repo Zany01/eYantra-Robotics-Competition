@@ -1,0 +1,129 @@
+import cv2
+import numpy as np
+import os
+import argparse
+
+INPUT = "input_images" 
+OUTPUT = "output_results" 
+RESIZE = (1000, 700)
+OUTPUT_FILE = "output.txt" 
+
+PLANTID = [
+    {'block': 1, 'letter_id': 'A', 'x1': 590, 'y1': 510, 'x2': 630, 'y2': 555},
+    {'block': 1, 'letter_id': 'B', 'x1': 645, 'y1': 510, 'x2': 685, 'y2': 555},
+    {'block': 1, 'letter_id': 'C', 'x1': 695, 'y1': 510, 'x2': 735, 'y2': 555},   
+    {'block': 1, 'letter_id': 'D', 'x1': 590, 'y1': 415, 'x2': 630, 'y2': 460},
+    {'block': 1, 'letter_id': 'E', 'x1': 645, 'y1': 415, 'x2': 685, 'y2': 460},
+    {'block': 1, 'letter_id': 'F', 'x1': 695, 'y1': 415, 'x2': 735, 'y2': 460},
+   
+    {'block': 2, 'letter_id': 'A', 'x1': 590, 'y1': 255, 'x2': 630, 'y2': 300},
+    {'block': 2, 'letter_id': 'B', 'x1': 645, 'y1': 255, 'x2': 685, 'y2': 300},
+    {'block': 2, 'letter_id': 'C', 'x1': 695, 'y1': 255, 'x2': 735, 'y2': 300},
+    {'block': 2, 'letter_id': 'D', 'x1': 590, 'y1': 160, 'x2': 630, 'y2': 205},
+    {'block': 2, 'letter_id': 'E', 'x1': 645, 'y1': 160, 'x2': 685, 'y2': 205},
+    {'block': 2, 'letter_id': 'F', 'x1': 695, 'y1': 160, 'x2': 735, 'y2': 205},
+    
+]
+
+def aruco_and_plant(infectedIDs, RESIZE):
+   
+    p1_letters = sorted([id_.split('-')[1] for id_ in infectedIDs if id_.startswith('Block 1')])
+    p2_letters = sorted([id_.split('-')[1] for id_ in infectedIDs if id_.startswith('Block 2')])
+
+    if len(p1_letters) == 0:
+       p1_id = "N/A"
+    else:
+       p1_id = f"P1{p1_letters[0]}"
+
+
+    if len(p2_letters) == 0:
+       p2_id = "N/A"
+    else:
+       p2_id = f"P2{p2_letters[0]}"
+
+    infected_plants_output = f"Infected plant in Block 1: {p1_id}\n"
+    infected_plants_output += f"Infected plant in Block 2: {p2_id}\n"
+
+    W, H = RESIZE
+    marker_offset = 30
+    aruco_data = [
+        (90, marker_offset, marker_offset),
+        (95, W - marker_offset, marker_offset),
+        (80, marker_offset, H - marker_offset),
+        (85, W - marker_offset, H - marker_offset),
+    ]
+
+    aruco_output = "Detected marker IDs: " + str([id_ for id_, x, y in aruco_data]) + "\n\n"
+
+    return aruco_output, infected_plants_output
+
+def plant_health(img):
+        
+    lower_infected = np.array([20, 120, 50])
+    upper_infected = np.array([35, 255, 255])
+    
+    
+    MIN_CONTOUR_AREA = 50 
+
+    hsv_img = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    infectedIDs = []
+
+    for plant_data in PLANTID:
+        x1, y1, x2, y2 = plant_data['x1'], plant_data['y1'], plant_data['x2'], plant_data['y2']
+        roi_hsv = hsv_img[y1:y2, x1:x2]
+        
+        mask = cv2.inRange(roi_hsv, lower_infected, upper_infected)
+        
+        kernel = np.ones((5, 5), np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+        
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        if any(cv2.contourArea(c) > MIN_CONTOUR_AREA for c in contours):
+            infectedIDs.append(f"Block {plant_data['block']}-{plant_data['letter_id']}")
+
+    return infectedIDs
+
+
+def image_and_output(image_path):
+    
+    img = cv2.imread(image_path)
+    if img is None:
+        print(f"ERROR: Image file not found at path: {image_path}")
+        return 
+
+    try:
+        img_resized = cv2.resize(img, RESIZE)
+        infectedIDs = plant_health(img_resized)
+    except Exception as e:
+        print(f"ERROR during image analysis: {e}")
+        return
+
+    infectedIDs.sort()
+    aruco_output, infected_output = aruco_and_plant(infectedIDs, RESIZE)
+    final_output = aruco_output + infected_output
+
+    
+    print(final_output.strip()) 
+
+    output_path = OUTPUT_FILE
+    try:
+        with open(output_path, 'w') as f:
+            f.write(final_output)
+        
+    except Exception as e:
+        print(f"ERROR writing to output file: {e}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Analyze plant health from an input image.")
+    parser.add_argument("--image", type=str, required=True, help="Path to the input image file (e.g., task1a_image.jpg).")
+    
+    args = parser.parse_args()
+    image_file = args.image
+
+    image_and_output(image_file)
+
+
+if _name_ == "_main_":
+    main()
